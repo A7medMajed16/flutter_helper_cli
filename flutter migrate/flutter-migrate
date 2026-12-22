@@ -1,0 +1,4 @@
+#!/bin/bash
+# macOS / Linux launcher — runs migrate_to_3_50.dart from this folder.
+DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")")" && pwd)"
+exec dart run "$DIR/migrate_to_3_50.dart" "$@"

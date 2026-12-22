@@ -29,6 +29,7 @@ fi
 # Item types:
 #   C = category header
 #   R = required (always added, can't be unchecked, shown as red *)
+#       "R|name|sdk" = Flutter SDK package (added with --sdk=flutter, never pub.dev)
 #   I = dependency      D = dev_dependency
 #   O = optional core feature: "O|package|feature", unchecked by default.
 #       When ALL packages of a feature are selected, its code in lib/core
@@ -37,6 +38,8 @@ items=(
     "C|Design System (required — Flutter 3.50+)"
     "R|material_ui"
     "R|cupertino_ui"
+    "R|vector_graphics"
+    "R|flutter_web_plugins|sdk"
 
     "C|Architecture & State Management"
     "I|bloc"
@@ -203,7 +206,11 @@ render_menu() {
             local tag=""
             if [ "$type" == "R" ]; then
                 check="${RED}*${NC}"
-                tag="${RED}(required)"
+                if [ "$feature" == "sdk" ]; then
+                    tag="${RED}(required, SDK)"
+                else
+                    tag="${RED}(required)"
+                fi
             elif [ "${selected[$i]}" -eq 1 ]; then
                 check="${GREEN}✓${NC}"
             fi
@@ -271,10 +278,13 @@ done
 
 packages_to_add=()
 dev_packages_to_add=()
+sdk_packages_to_add=()
 for i in "${!items[@]}"; do
     IFS="|" read -r type name feature <<< "${items[$i]}"
     if [ "${selected[$i]}" -eq 1 ]; then
-        if [ "$type" == "I" ] || [ "$type" == "R" ] || [ "$type" == "O" ]; then
+        if [ "$type" == "R" ] && [ "$feature" == "sdk" ]; then
+            sdk_packages_to_add+=("$name")
+        elif [ "$type" == "I" ] || [ "$type" == "R" ] || [ "$type" == "O" ]; then
             packages_to_add+=("$name")
         elif [ "$type" == "D" ]; then
             dev_packages_to_add+=("$name")
@@ -296,6 +306,16 @@ if [ ${#packages_to_add[@]} -gt 0 ]; then
         error "Failed to add standard packages."
     fi
 fi
+
+for sdk_package in "${sdk_packages_to_add[@]}"; do
+    echo ""
+    info "Adding Flutter SDK package ${BOLD}$sdk_package${NC}..."
+    if flutter pub add "$sdk_package" --sdk=flutter; then
+        success "$sdk_package added from the Flutter SDK!"
+    else
+        error "Failed to add $sdk_package."
+    fi
+done
 
 if [ ${#dev_packages_to_add[@]} -gt 0 ]; then
     echo ""
