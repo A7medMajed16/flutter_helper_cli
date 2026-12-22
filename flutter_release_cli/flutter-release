@@ -402,20 +402,32 @@ escape_html() {
     printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'
 }
 
-CAPTION="🚀 <b>$(escape_html "$PROJECT_NAME")</b> v${NEW_VERSION}
+if [ "$BUILD_AAB" = true ]; then
+    # Store build: title + notes + "Store Build" tag only
+    CAPTION="🚀 <b>$(escape_html "$PROJECT_NAME")</b> v${NEW_VERSION}"
+    if [ -n "$RELEASE_NOTES" ]; then
+        CAPTION="${CAPTION}
+📋 Notes:
+$(escape_html "$RELEASE_NOTES")"
+    fi
+    CAPTION="${CAPTION}
+🏪 Store Build"
+else
+    CAPTION="🚀 <b>$(escape_html "$PROJECT_NAME")</b> v${NEW_VERSION}
 📝 $(escape_html "$CHANGE_LABEL")
 🔢 Build: ${NEW_BUILD}"
 
-# Append notes if provided (preserve multi-line)
-if [ -n "$RELEASE_NOTES" ]; then
-    CAPTION="${CAPTION}
+    # Append notes if provided (preserve multi-line)
+    if [ -n "$RELEASE_NOTES" ]; then
+        CAPTION="${CAPTION}
 📋 Notes:
 $(escape_html "$RELEASE_NOTES")"
-fi
+    fi
 
-# Append build environment
-CAPTION="${CAPTION}
+    # Append build environment
+    CAPTION="${CAPTION}
 ⚙️ Env: ${BUILD_ENV}"
+fi
 
 # Telegram limits: document caption 1024, message text 4096
 CAPTION_LEN=${#CAPTION}
@@ -455,10 +467,15 @@ if [ "$SEND_AS_TEXT" = true ]; then
 else
     # Send the file (APK or AAB) (+ notes as separate message if caption too long)
     if [ "$CAPTION_LEN" -gt 1024 ]; then
-        SHORT_CAPTION="🚀 <b>$(escape_html "$PROJECT_NAME")</b> v${NEW_VERSION}
+        if [ "$BUILD_AAB" = true ]; then
+            SHORT_CAPTION="🚀 <b>$(escape_html "$PROJECT_NAME")</b> v${NEW_VERSION}
+🏪 Store Build"
+        else
+            SHORT_CAPTION="🚀 <b>$(escape_html "$PROJECT_NAME")</b> v${NEW_VERSION}
 📝 $(escape_html "$CHANGE_LABEL")
 🔢 Build: ${NEW_BUILD}
 ⚙️ Env: ${BUILD_ENV}"
+        fi
 
         RESPONSE=$(curl -s -X POST \
             "${API_URL}/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
