@@ -199,6 +199,67 @@ if [ "$BUMP_BUILD" = true ]; then
 fi
 
 NEW_VERSION="${MAJOR}.${MINOR}.${PATCH}"
+# ── Pre-flight: self-hosted Telegram Bot API server ─────────
+# Runs before any file is changed, so aborting leaves the project untouched.
+api_reachable() {
+    local code
+    code=$(curl -s -o /dev/null -m 3 -w '%{http_code}' "$1" 2>/dev/null) || true
+    [ -n "$code" ] && [ "$code" != "000" ]
+}
+
+if [ -f "$CONFIG_FILE" ]; then
+    # shellcheck disable=SC1090
+    source "$CONFIG_FILE"
+fi
+PRE_API_URL="${TELEGRAM_API_URL%/}"
+
+if [ -n "$PRE_API_URL" ]; then
+    DOCKER_CONTAINER="${TELEGRAM_DOCKER_CONTAINER:-telegram-bot-api}"
+    echo ""
+    if api_reachable "$PRE_API_URL"; then
+        success "Bot API server is reachable (${PRE_API_URL})"
+    else
+        warn "Bot API server is not reachable at ${PRE_API_URL}"
+
+        # Only try to start Docker for a local server
+        if [[ "$PRE_API_URL" =~ ^https?://(localhost|127\.0\.0\.1)(:|/|$) ]] && command -v docker >/dev/null 2>&1; then
+            if ! docker info >/dev/null 2>&1; then
+                info "Docker is not running. Starting Docker Desktop..."
+                open -a Docker 2>/dev/null || true
+                for _ in $(seq 1 45); do
+                    docker info >/dev/null 2>&1 && break
+                    sleep 2
+                done
+            fi
+
+            if docker info >/dev/null 2>&1; then
+                info "Starting container ${BOLD}${DOCKER_CONTAINER}${NC}..."
+                if docker start "$DOCKER_CONTAINER" >/dev/null 2>&1; then
+                    for _ in $(seq 1 10); do
+                        api_reachable "$PRE_API_URL" && break
+                        sleep 2
+                    done
+                else
+                    warn "Container '${DOCKER_CONTAINER}' not found. Create it first (see README → Large files)."
+                fi
+            else
+                warn "Docker did not start in time."
+            fi
+        fi
+
+        if api_reachable "$PRE_API_URL"; then
+            success "Bot API server is up (${PRE_API_URL})"
+        else
+            warn "Bot API server is still unreachable — the build cannot be sent to Telegram."
+            read -p "$(echo -e ${BOLD}"Build anyway? (y/N): "${NC})" BUILD_ANYWAY
+            if [ "$BUILD_ANYWAY" != "y" ] && [ "$BUILD_ANYWAY" != "Y" ]; then
+                info "Aborted. Nothing was changed."
+                exit 1
+            fi
+        fi
+    fi
+fi
+
 if [ "$BUMP_BUILD" = true ]; then
     NEW_BUILD=$((BUILD_PART + 1))
 else

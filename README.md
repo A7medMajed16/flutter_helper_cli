@@ -235,6 +235,8 @@ The official API caps uploads at **50 MB**. Running Telegram's own Bot API serve
    TELEGRAM_API_URL=http://localhost:8081
    ```
 
+Before building, `flutter-release` checks that the server is reachable. If it isn't (and the URL is `localhost`), it starts Docker Desktop and the `telegram-bot-api` container for you; if that fails, it asks whether to build anyway.
+
 When `TELEGRAM_API_URL` is set, the size limit becomes 2000 MB; otherwise the official API and its 50 MB limit are used. Files over the limit are announced by text message only.
 
 ---
