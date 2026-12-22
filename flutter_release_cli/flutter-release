@@ -78,17 +78,20 @@ echo ""
 echo -e "${BOLD}What type of changes are included?${NC}"
 echo -e "  ${CYAN}You can select multiple — e.g. type ${BOLD}1,2${NC}${CYAN} for bug fix + UI change${NC}"
 echo ""
-echo -e "  ${GREEN}0)${NC} 🔄 No version change        →  rebuild & send as-is"
-echo -e "  ${GREEN}1)${NC} 🐛 Bug fix / small change   →  patch +1"
-echo -e "  ${GREEN}2)${NC} 🎨 UI change                →  minor +1"
-echo -e "  ${GREEN}3)${NC} ✨ New feature               →  major +1"
+echo -e "  ${GREEN}0)${NC} 🔄 No version / build change →  rebuild & send as-is ${BOLD}(default)${NC}"
+echo -e "  ${GREEN}1)${NC} 🐛 Bug fix / small change   →  patch +1  (build +1)"
+echo -e "  ${GREEN}2)${NC} 🎨 UI change                →  minor +1  (build +1)"
+echo -e "  ${GREEN}3)${NC} ✨ New feature               →  major +1  (build +1)"
+echo -e "  ${GREEN}4)${NC} 🔢 Build number only        →  build +1, version unchanged"
 echo ""
-read -p "$(echo -e ${BOLD}"Choose (e.g. 0 or 1 or 1,2 or 1,2,3): "${NC})" CHOICES
+read -p "$(echo -e ${BOLD}"Choose (e.g. 1 or 1,2 or 4) [0]: "${NC})" CHOICES
+CHOICES=${CHOICES:-0}
 
 SKIP_VERSION_BUMP=false
 HAS_BUGFIX=false
 HAS_UI=false
 HAS_FEATURE=false
+HAS_BUILD=false
 CHANGE_LABELS=()
 
 # Parse comma-separated choices
@@ -112,8 +115,12 @@ for CHOICE in "${CHOICE_ARRAY[@]}"; do
             HAS_FEATURE=true
             CHANGE_LABELS+=("✨ New feature")
             ;;
+        4)
+            HAS_BUILD=true
+            CHANGE_LABELS+=("🔢 Build number")
+            ;;
         *)
-            error "Invalid choice: ${CHOICE}. Please select 0, 1, 2, or 3."
+            error "Invalid choice: ${CHOICE}. Please select 0, 1, 2, 3, or 4."
             ;;
     esac
 done
@@ -122,8 +129,23 @@ if [ ${#CHANGE_LABELS[@]} -eq 0 ]; then
     error "No change type selected."
 fi
 
-# Apply version bumps (skip if option 0)
-if [ "$SKIP_VERSION_BUMP" = false ]; then
+# Option 0 wins over everything else: no version / build changes
+if [ "$SKIP_VERSION_BUMP" = true ]; then
+    HAS_BUGFIX=false
+    HAS_UI=false
+    HAS_FEATURE=false
+    HAS_BUILD=false
+    CHANGE_LABELS=("🔄 Rebuild")
+fi
+
+# Build number is bumped only with a version bump (1/2/3) or option 4
+BUMP_BUILD=false
+if [ "$HAS_BUGFIX" = true ] || [ "$HAS_UI" = true ] || [ "$HAS_FEATURE" = true ] || [ "$HAS_BUILD" = true ]; then
+    BUMP_BUILD=true
+fi
+
+# Apply version bumps
+if [ "$BUMP_BUILD" = true ]; then
     if [ "$HAS_FEATURE" = true ]; then
         MAJOR=$((MAJOR + 1))
     fi
@@ -171,16 +193,20 @@ esac
 
 # ── Ask about git commit (before build) ────────────────────
 GIT_COMMIT="n"
-if [ "$SKIP_VERSION_BUMP" = false ]; then
+if [ "$BUMP_BUILD" = true ]; then
     echo ""
-    read -p "$(echo -e ${BOLD}"Commit version bump to git? (y/n): "${NC})" GIT_COMMIT
+    read -p "$(echo -e ${BOLD}"Commit version bump to git? (y/N): "${NC})" GIT_COMMIT
 fi
 
 NEW_VERSION="${MAJOR}.${MINOR}.${PATCH}"
-NEW_BUILD=$((BUILD_PART + 1))
+if [ "$BUMP_BUILD" = true ]; then
+    NEW_BUILD=$((BUILD_PART + 1))
+else
+    NEW_BUILD=$BUILD_PART
+fi
 NEW_FULL_VERSION="${NEW_VERSION}+${NEW_BUILD}"
 
-if [ "$SKIP_VERSION_BUMP" = false ]; then
+if [ "$BUMP_BUILD" = true ]; then
     echo ""
     info "Version: ${BOLD}${VERSION_PART}${NC} → ${BOLD}${NEW_VERSION}${NC} (build ${NEW_BUILD})"
     echo ""
@@ -194,7 +220,7 @@ if [ "$SKIP_VERSION_BUMP" = false ]; then
     success "Updated pubspec.yaml → version: ${NEW_FULL_VERSION}"
 else
     echo ""
-    info "Building with current version: ${BOLD}${VERSION_PART}${NC} (no version bump)"
+    info "Building with current version: ${BOLD}${VERSION_PART}${NC} (build ${BUILD_PART}) — no bump"
     echo ""
 fi
 
@@ -278,6 +304,10 @@ if [ ! -f "$CONFIG_FILE" ]; then
 
 TELEGRAM_BOT_TOKEN=your_bot_token_here
 TELEGRAM_CHAT_ID=your_chat_id_here
+
+# Optional: self-hosted Telegram Bot API server (--local mode) allows files up to 2000 MB.
+# Leave commented to use the official API (50 MB upload limit).
+# TELEGRAM_API_URL=http://localhost:8081
 EOF
     chmod 600 "$CONFIG_FILE"
     echo ""
@@ -300,7 +330,7 @@ fi
 
 if [ "$TELEGRAM_CHAT_ID" = "your_chat_id_here" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
     warn "Telegram chat ID not configured. Edit ${BOLD}~/.flutter-release.env${NC}"
-    warn "APK was built successfully but not sent to Telegram."
+    warn "Build was successful but not sent to Telegram."
     exit 0
 fi
 
@@ -329,18 +359,40 @@ CAPTION="${CAPTION}
 # Telegram limits: document caption 1024, message text 4096
 CAPTION_LEN=${#CAPTION}
 
-if [ "$BUILD_AAB" = true ]; then
-    # AAB: send text notification only (file too large for Telegram)
+# Bot API base URL: official by default, or a self-hosted server (TELEGRAM_API_URL)
+OFFICIAL_API_URL="https://api.telegram.org"
+API_URL="${TELEGRAM_API_URL:-$OFFICIAL_API_URL}"
+API_URL="${API_URL%/}"
+
+# Upload limit: 50 MB on the official API, 2000 MB on a self-hosted --local server
+if [ "$API_URL" = "$OFFICIAL_API_URL" ]; then
+    TELEGRAM_MAX_MB=50
+else
+    TELEGRAM_MAX_MB=2000
+    info "Using self-hosted Bot API server: ${API_URL}"
+fi
+TELEGRAM_MAX_BYTES=$(( TELEGRAM_MAX_MB * 1048576 ))
+
+SEND_AS_TEXT=false
+FILE_BYTES=$(wc -c < "$TELEGRAM_FILE" | tr -d '[:space:]')
+if [ "$FILE_BYTES" -gt "$TELEGRAM_MAX_BYTES" ]; then
+    FILE_MB=$(( FILE_BYTES / 1048576 ))
+    warn "File is ${FILE_MB} MB — over the ${TELEGRAM_MAX_MB} MB upload limit. Sending a text notification only."
+    SEND_AS_TEXT=true
+fi
+
+if [ "$SEND_AS_TEXT" = true ]; then
+    # File too large for Telegram: send text notification only
     CAPTION="${CAPTION}
-📦 AAB is ready for Play Store upload"
+📦 Build is ready (too large to attach): ${TELEGRAM_FILE}"
 
     RESPONSE=$(curl -s -X POST \
-        "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+        "${API_URL}/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
         -F "chat_id=${TELEGRAM_CHAT_ID}" \
         --form-string "text=${CAPTION}" \
         -F "parse_mode=HTML") || RESPONSE='{"ok":false,"description":"Telegram request failed"}'
 else
-    # APK: send the file (+ notes as separate message if caption too long)
+    # Send the file (APK or AAB) (+ notes as separate message if caption too long)
     if [ "$CAPTION_LEN" -gt 1024 ]; then
         SHORT_CAPTION="🚀 <b>$(escape_html "$PROJECT_NAME")</b> v${NEW_VERSION}
 📝 $(escape_html "$CHANGE_LABEL")
@@ -348,7 +400,7 @@ else
 ⚙️ Env: ${BUILD_ENV}"
 
         RESPONSE=$(curl -s -X POST \
-            "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
+            "${API_URL}/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
             -F "chat_id=${TELEGRAM_CHAT_ID}" \
             -F "document=@${TELEGRAM_FILE}" \
             --form-string "caption=${SHORT_CAPTION}" \
@@ -358,14 +410,14 @@ else
             NOTES_MSG="📋 <b>Notes</b> — <b>$(escape_html "$PROJECT_NAME")</b> v${NEW_VERSION}
 $(escape_html "$RELEASE_NOTES")"
             curl -s -X POST \
-                "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+                "${API_URL}/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
                 -F "chat_id=${TELEGRAM_CHAT_ID}" \
                 --form-string "text=${NOTES_MSG}" \
                 -F "parse_mode=HTML" >/dev/null || true
         fi
     else
         RESPONSE=$(curl -s -X POST \
-            "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
+            "${API_URL}/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
             -F "chat_id=${TELEGRAM_CHAT_ID}" \
             -F "document=@${TELEGRAM_FILE}" \
             --form-string "caption=${CAPTION}" \

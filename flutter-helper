@@ -31,7 +31,8 @@ options=(
     "Create Feature"
     "Add Dependency"
     "Add Firebase Dependency"
-    "Build Release"
+    "Build Release (APK)"
+    "Build AAB"
 )
 
 cursor=0
@@ -122,5 +123,9 @@ case $cursor in
     4) # Build Release
         echo -e "${BOLD}${CYAN}Running Build Release...${NC}"
         flutter-release
+        ;;
+    5) # Build AAB
+        echo -e "${BOLD}${CYAN}Running Build AAB...${NC}"
+        flutter-release --aab
         ;;
 esac

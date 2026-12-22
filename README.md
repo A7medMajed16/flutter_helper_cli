@@ -15,7 +15,8 @@ Select a tool to run (Up/Down to move, Enter to confirm):
   Create Feature
   Add Dependency
   Add Firebase Dependency
-  Build Release
+  Build Release (APK)
+  Build AAB
 ```
 
 ---
@@ -183,7 +184,7 @@ Builds, versions, and optionally sends your APK/AAB to a Telegram group — all 
 
 ```bash
 flutter-release          # Build split APKs
-flutter-release --aab    # Build AAB for Play Store
+flutter-release --aab    # Build AAB for Play Store (also: "Build AAB" in flutter-helper)
 ```
 
 **What it does:**
@@ -193,9 +194,10 @@ flutter-release --aab    # Build AAB for Play Store
    - 🐛 Bug fix → **patch** +1
    - 🎨 UI change → **minor** +1
    - ✨ New feature → **major** +1
-   - 🔄 Rebuild → no version change
+   - 🔢 Build number only → build +1, version unchanged
+   - 🔄 Rebuild → no version or build change **(default — just press Enter)**
 4. **Builds** release APK (split-per-abi) or AAB
-5. **Sends** the build to your Telegram group via bot
+5. **Sends** the build to your Telegram group via bot (files over the upload limit — 50 MB official, 2000 MB self-hosted — are announced by text message only)
 6. **Cleans** up build artifacts
 7. **Optionally commits** the version bump to git
 
@@ -209,6 +211,31 @@ TELEGRAM_CHAT_ID=your_chat_id_here
 ```
 
 Get your bot token from [@BotFather](https://t.me/BotFather) and your chat ID from [@userinfobot](https://t.me/userinfobot).
+
+#### Large files (up to 2 GB) with a self-hosted Bot API server
+
+The official API caps uploads at **50 MB**. Running Telegram's own Bot API server in `--local` mode raises that to **2000 MB**, for both APK and AAB.
+
+1. Get an `api_id` and `api_hash` from [my.telegram.org](https://my.telegram.org) → *API development tools*.
+2. Start the server (Docker):
+   ```bash
+   docker run -d --name=telegram-bot-api --restart=always \
+     -p 8081:8081 \
+     -v telegram-bot-api-data:/var/lib/telegram-bot-api \
+     -e TELEGRAM_API_ID=<api_id> -e TELEGRAM_API_HASH=<api_hash> \
+     -e TELEGRAM_LOCAL=1 \
+     aiogram/telegram-bot-api:latest
+   ```
+3. Log the bot out of the official API **once** (required before a bot can use a local server):
+   ```bash
+   curl "https://api.telegram.org/bot<TOKEN>/logOut"
+   ```
+4. Add to `~/.flutter-release.env`:
+   ```bash
+   TELEGRAM_API_URL=http://localhost:8081
+   ```
+
+When `TELEGRAM_API_URL` is set, the size limit becomes 2000 MB; otherwise the official API and its 50 MB limit are used. Files over the limit are announced by text message only.
 
 ---
 
