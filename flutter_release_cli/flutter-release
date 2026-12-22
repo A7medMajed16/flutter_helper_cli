@@ -487,19 +487,25 @@ $(escape_html "$RELEASE_NOTES")"
 fi
 
 # Check if Telegram API returned success
+FILE_SENT=false
 if echo "$RESPONSE" | grep -q '"ok":true'; then
     success "Sent to Telegram! 🎉"
+    if [ "$SEND_AS_TEXT" = false ]; then
+        FILE_SENT=true
+    fi
 else
     ERROR_MSG=$(echo "$RESPONSE" | grep -o '"description":"[^"]*"' | sed 's/"description":"//' | sed 's/"//')
     warn "Failed to send to Telegram: ${ERROR_MSG}"
 fi
 
-# ── Delete releases folder (APK only) ──────────────────────
-if [ "$BUILD_AAB" = false ]; then
-    echo ""
+# ── Delete releases folder (only after the file was uploaded) ─
+echo ""
+if [ "$FILE_SENT" = true ]; then
     info "Removing releases folder..."
     rm -rf releases
     success "Releases folder removed"
+else
+    warn "Build was not uploaded to Telegram — keeping ${BOLD}${TELEGRAM_FILE}${NC}"
 fi
 
 # ── Cleanup build artifacts ────────────────────────────────
@@ -528,5 +534,9 @@ echo ""
 echo -e "  📦 Project:  ${BOLD}${PROJECT_NAME}${NC}"
 echo -e "  📌 Version:  ${BOLD}${NEW_VERSION}${NC} (build ${NEW_BUILD})"
 echo -e "  📝 Change:   ${CHANGE_LABEL}"
-echo -e "  📁 File:      ${BOLD}${TELEGRAM_FILE}${NC}"
+if [ "$FILE_SENT" = true ]; then
+    echo -e "  📁 File:      ${BOLD}$(basename "$TELEGRAM_FILE")${NC} (sent, local copy removed)"
+else
+    echo -e "  📁 File:      ${BOLD}${TELEGRAM_FILE}${NC}"
+fi
 echo ""
